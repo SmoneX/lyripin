@@ -1,0 +1,10 @@
+{
+  "name": "lyripin-ui",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Offline Mandarin and Cantonese lyric-to-pinyin desktop workspace",
+  "license": "Apache-2.0",
+  "scripts": {
+    "test": "node --test"
+  }
+}

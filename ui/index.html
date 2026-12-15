@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Lyripin · 歌词拼音工作台</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app" id="app">
+    <header class="topbar">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true">
+          <defs>
+            <linearGradient id="brand-gradient" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#ee7a4c"/>
+              <stop offset="1" stop-color="#aa3720"/>
+            </linearGradient>
+          </defs>
+          <rect x="2" y="2" width="44" height="44" rx="11.5" fill="url(#brand-gradient)"/>
+          <g fill="#fff7eb">
+            <rect x="9.4" y="19.6" width="4.1" height="11" rx="2.05"/>
+            <rect x="15.8" y="15.2" width="4.1" height="19.8" rx="2.05"/>
+            <rect x="28.3" y="15.6" width="4.1" height="19" rx="2.05"/>
+            <rect x="34.7" y="18.4" width="4.1" height="13.4" rx="2.05"/>
+          </g>
+          <rect x="22.1" y="11.2" width="4.1" height="27" rx="2.05" fill="#ffdba0"/>
+          <circle cx="36.6" cy="12.6" r="2" fill="#ffdba0"/>
+        </svg>
+        <div class="brand-text">
+          <h1 class="wordmark">lyripin</h1>
+          <p class="tagline" data-i18n="brand.tagline">离线歌词拼音工作台</p>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <div class="segmented segmented-lang" id="langSeg" data-value="zh" role="group" aria-label="界面语言" data-i18n-aria="lang.aria">
+          <span class="seg-thumb" aria-hidden="true"></span>
+          <button type="button" data-value="zh" class="is-active" aria-pressed="true" title="切换到中文界面" data-i18n-title="lang.zhTitle">中文</button>
+          <button type="button" data-value="en" aria-pressed="false" title="切换到英文界面" data-i18n-title="lang.enTitle">EN</button>
+        </div>
+        <span class="privacy-pill" title="转换与词典全部内置，本应用不会发起任何网络请求" data-i18n-title="privacy.title">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 5.5 6v5.4c0 4.1 2.7 7.8 6.5 9.1 3.8-1.3 6.5-5 6.5-9.1V6L12 3.5Z"/><path d="m9.3 12.1 1.9 1.9 3.6-3.8"/></svg>
+          <span data-i18n="privacy.pill">本地离线</span>
+        </span>
+        <button type="button" class="btn btn-ghost" id="importBtn" title="导入 TXT 歌词文件（Ctrl+O）" data-i18n-title="import.title">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7.5 10.8 4.5 4.5 4.5-4.5"/><path d="M5 19.5h14"/></svg>
+          <span data-i18n="import.btn">导入 TXT</span>
+        </button>
+        <div class="menu-wrap" id="exportWrap">
+          <button type="button" class="btn btn-dark" id="exportBtn" aria-haspopup="menu" aria-expanded="false" title="选择格式并导出 TXT" data-i18n-title="export.title">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5v-11"/><path d="m7.5 8.7 4.5-4.5 4.5 4.5"/><path d="M5 19.5h14"/></svg>
+            <span data-i18n="export.btn">导出 TXT</span>
+            <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+          </button>
+          <div class="export-menu" id="exportMenu" role="menu" aria-label="导出格式" data-i18n-aria="export.menuAria" hidden>
+            <p class="menu-caption" data-i18n="export.caption">选择导出内容</p>
+            <button type="button" class="menu-item" role="menuitem" data-format="lyrics">
+              <span class="menu-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M6 5.5h12"/><path d="M6 10h12"/><path d="M6 14.5h8"/><path d="M6 19h5"/></svg>
+              </span>
+              <span class="menu-copy"><strong data-i18n="export.lyrics">仅歌词</strong><small data-i18n="export.lyricsDesc">原始歌词与提示词，原样导出</small></span>
+            </button>
+            <button type="button" class="menu-item" role="menuitem" data-format="pair">
+              <span class="menu-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M6 5.5h12"/><path d="M6 10h12"/><path d="M6 14.5h12"/><path d="M6 19h8"/></svg>
+              </span>
+              <span class="menu-copy"><strong data-i18n="export.pair">歌词 + 拼音</strong><small data-i18n="export.pairDesc">每个汉字后跟冒号与带调拼音</small></span>
+            </button>
+            <button type="button" class="menu-item" role="menuitem" data-format="pinyin">
+              <span class="menu-icon menu-icon-accent" aria-hidden="true">ā</span>
+              <span class="menu-copy"><strong data-i18n="export.pinyin">纯拼音</strong><small data-i18n="export.pinyinDesc">直接粘贴到 AI 音乐工具</small></span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <section class="toolbar" aria-label="转换设置" data-i18n-aria="toolbar.aria">
+      <div class="control">
+        <span class="control-label" id="dialectLabel" data-i18n="dialect.label">语言</span>
+        <div class="segmented" id="dialectSeg" data-value="mandarin" role="group" aria-labelledby="dialectLabel">
+          <span class="seg-thumb" aria-hidden="true"></span>
+          <button type="button" data-value="mandarin" class="is-active" aria-pressed="true" title="国语：普通话拼音，按词组判断多音字" data-i18n="dialect.mandarin" data-i18n-title="dialect.mandarinTitle">国语</button>
+          <button type="button" data-value="cantonese" aria-pressed="false" title="粤语：粤拼 Jyutping，按粤语词典分词" data-i18n="dialect.cantonese" data-i18n-title="dialect.cantoneseTitle">粤语</button>
+        </div>
+      </div>
+      <span class="tool-divider" aria-hidden="true"></span>
+      <div class="control">
+        <span class="control-label" id="toneLabel" data-i18n="tone.label">声调</span>
+        <div class="segmented segmented-tone" id="toneSeg" data-value="number" role="group" aria-labelledby="toneLabel">
+          <span class="seg-thumb" aria-hidden="true"></span>
+          <button type="button" data-value="symbol" aria-pressed="false" title="声调符号：nǐ hǎo / cháng" data-i18n="tone.symbol" data-i18n-title="tone.symbolTitle">符号</button>
+          <button type="button" data-value="number" class="is-active" aria-pressed="true" title="数字声调：ni3 hao3 / chang2" data-i18n="tone.number" data-i18n-title="tone.numberTitle">数字</button>
+        </div>
+      </div>
+      <span class="tool-divider" aria-hidden="true"></span>
+      <label class="switch" for="realtimeToggle" title="开启后，输入歌词时自动更新拼音；关闭后手动生成" data-i18n-title="realtime.title">
+        <input type="checkbox" id="realtimeToggle" checked>
+        <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+        <span class="control-label switch-label" data-i18n="realtime.label">实时生成</span>
+      </label>
+      <button type="button" class="btn btn-accent convert-btn" id="convertBtn" hidden title="立即生成拼音（Ctrl+Enter）" data-i18n-title="convert.title">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 13.7 9l5.3 1.7-5.3 1.7L12 18l-1.7-5.6L5 10.7 10.3 9 12 3.5Z"/><path d="M18.5 15.5 19.2 18l2.3.8-2.3.8-.7 2.4-.7-2.4-2.3-.8 2.3-.8.7-2.5Z"/></svg>
+        <span data-i18n="convert.btn">生成拼音</span>
+      </button>
+      <div class="toolbar-spacer"></div>
+      <div class="stats" id="stats" aria-live="polite"></div>
+    </section>
+
+    <main class="workspace">
+      <section class="card card-input" aria-label="歌词输入" data-i18n-aria="input.aria">
+        <header class="card-head">
+          <div class="card-title">
+            <span class="step">01</span>
+            <div class="titles">
+              <h2 data-i18n="input.title">歌词输入</h2>
+              <p id="inputMeta">输入或粘贴中文歌词</p>
+            </div>
+          </div>
+          <div class="card-actions">
+            <button type="button" class="icon-btn" id="clearBtn" title="清空歌词" aria-label="清空歌词" data-i18n-title="input.clearTitle" data-i18n-aria="input.clearTitle" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15"/><path d="M9.5 7V4.8h5V7"/><path d="m6.5 7 .8 11.2a2 2 0 0 0 2 1.8h5.4a2 2 0 0 0 2-1.8L17.5 7"/><path d="M10 11v5"/><path d="M14 11v5"/></svg>
+            </button>
+          </div>
+        </header>
+        <div class="card-body input-body">
+          <textarea id="lyricsInput" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" aria-label="歌词输入" data-i18n-aria="input.aria" placeholder="输入或粘贴歌词……&#10;&#10;[主歌]、[副歌]、Verse 等提示词会原样保留。" data-i18n-placeholder="input.placeholder"></textarea>
+        </div>
+        <footer class="card-foot">
+          <span id="inputFoot">0 行 · 0 字符</span>
+          <span class="foot-hint" data-i18n="input.footHint">Ctrl + Enter 立即生成</span>
+        </footer>
+      </section>
+
+      <section class="card card-pair" aria-label="歌词与拼音对照" data-i18n-aria="pair.aria">
+        <header class="card-head">
+          <div class="card-title">
+            <span class="step">02</span>
+            <div class="titles">
+              <h2 data-i18n="pair.title">歌词 + 拼音</h2>
+              <p data-i18n="pair.subtitle">逐字对照 · 提示词保留</p>
+            </div>
+          </div>
+          <div class="card-actions">
+            <button type="button" class="btn btn-mini" id="copyPairBtn" title="复制逐字对照结果（汉字：拼音）" data-i18n-title="pair.copyTitle" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="10.5" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2 2 0 0 0-2-2H6.7a2 2 0 0 0-2 2v6.8a2 2 0 0 0 2 2h1.8"/></svg>
+              <span class="btn-label">复制</span>
+            </button>
+          </div>
+        </header>
+        <div class="card-body pair-body">
+          <div class="pair-content" id="pairContent" hidden></div>
+          <div class="empty-state" id="pairEmpty">
+            <div class="tone-stack" aria-hidden="true"><span>ā</span><span>á</span><span>ǎ</span><span>à</span></div>
+            <h3 data-i18n="pair.emptyTitle">每个汉字都带上拼音</h3>
+            <p data-i18n-html="pair.emptyText">输入歌词后，逐字显示为「汉字：拼音」，<br>结构提示词保持原样。</p>
+            <button type="button" class="btn btn-ghost btn-small" id="loadSampleBtn">载入国语示例</button>
+          </div>
+        </div>
+        <footer class="card-foot">
+          <span data-i18n="pair.footLeft">逐字对照</span>
+          <span class="foot-hint" data-i18n="pair.footRight">复制为「汉字：拼音」逐字对照</span>
+        </footer>
+      </section>
+
+      <section class="card card-pinyin" aria-label="纯拼音结果" data-i18n-aria="pinyin.aria">
+        <header class="card-head">
+          <div class="card-title">
+            <span class="step step-dark">03</span>
+            <div class="titles">
+              <h2 data-i18n="pinyin.title">纯拼音</h2>
+              <p id="pinyinMeta">国语 · 数字声调</p>
+            </div>
+          </div>
+          <div class="card-actions">
+            <button type="button" class="btn btn-mini btn-mini-dark" id="copyPinyinBtn" title="复制纯拼音，可直接用于 AI 音乐生成" data-i18n-title="pinyin.copyTitle" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="10.5" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2 2 0 0 0-2-2H6.7a2 2 0 0 0-2 2v6.8a2 2 0 0 0 2 2h1.8"/></svg>
+              <span class="btn-label">复制</span>
+            </button>
+          </div>
+        </header>
+        <div class="card-body pinyin-body">
+          <div class="pinyin-content" id="pinyinContent" hidden></div>
+          <div class="empty-state empty-dark" id="pinyinEmpty">
+            <div class="tone-stack tone-stack-dark" aria-hidden="true"><span>ā</span><span>á</span><span>ǎ</span><span>à</span></div>
+            <h3 data-i18n="pinyin.emptyTitle">复制即可开唱</h3>
+            <p data-i18n-html="pinyin.emptyText">纯拼音会出现在这里，<br>直接粘贴到 AI 音乐工具中。</p>
+          </div>
+        </div>
+        <footer class="card-foot card-foot-dark">
+          <span data-i18n="pinyin.footLeft">纯拼音输出</span>
+          <span class="foot-hint" data-i18n="pinyin.footRight">提示词原样保留</span>
+        </footer>
+      </section>
+    </main>
+
+    <footer class="statusbar">
+      <span class="status-item status-state"><i class="status-dot" id="statusDot"></i><span id="statusText">等待输入</span></span>
+      <span class="status-item status-privacy">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="10.5" width="13" height="9" rx="2.4"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg>
+        <span data-i18n="status.privacy">文本不会离开这台设备</span>
+      </span>
+      <span class="status-item status-engine" data-i18n="status.engine">词典内置 · 完全离线</span>
+    </footer>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
+  <input type="file" id="fileInput" accept=".txt,text/plain" hidden>
+
+  <script src="vendor/pinyin-pro.js"></script>
+  <script src="core.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
