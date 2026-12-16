@@ -142,13 +142,56 @@
     return out.replace(/[ \t]+$/, '');
   }
 
+  function uniqueReadings(list) {
+    const seen = new Set();
+    const out = [];
+    for (const raw of Array.isArray(list) ? list : []) {
+      if (typeof raw !== 'string') continue;
+      const value = raw.trim();
+      if (!value || !/[A-Za-z]/.test(value) || seen.has(value)) continue;
+      seen.add(value);
+      out.push(value);
+    }
+    return out;
+  }
+
+  function hasOwn(object, key) {
+    return Boolean(object) && Object.prototype.hasOwnProperty.call(object, key);
+  }
+
   function createConverter(engines) {
     if (!engines || typeof engines.mandarin !== 'function' || typeof engines.cantonese !== 'function') {
       throw new TypeError('createConverter expects mandarin and cantonese engine functions');
     }
 
-    function readHanRun(run, mode, tone) {
+    function hanKey(lineRaw, lineOccurrence, hanIndex) {
+      return `${lineRaw}\n${lineOccurrence}\n${hanIndex}`;
+    }
+
+    function emptyHanItem(ch, key) {
+      return {
+        type: 'han',
+        text: ch,
+        pinyin: null,
+        raw: null,
+        defaultRaw: null,
+        key,
+        candidates: [],
+        polyphonic: false,
+        overridden: false,
+        chosen: false
+      };
+    }
+
+    function readHanRun(run, mode, tone, ctx) {
       const chars = Array.from(run);
+      const lineRaw = ctx && typeof ctx.lineRaw === 'string' ? ctx.lineRaw : run;
+      const lineOccurrence = ctx && Number.isInteger(ctx.lineOccurrence) ? ctx.lineOccurrence : 0;
+      const hanStart = ctx && Number.isInteger(ctx.hanStart) ? ctx.hanStart : 0;
+      const overrides = ctx && ctx.overrides ? ctx.overrides : null;
+      const keys = chars.map((ch, index) => hanKey(lineRaw, lineOccurrence, hanStart + index));
+      const getOverride = (key) => (hasOwn(overrides, key) && typeof overrides[key] === 'string' ? overrides[key].trim() : null);
+
       if (mode === 'cantonese') {
         let list;
         try {
@@ -157,16 +200,52 @@
           list = null;
         }
         if (!Array.isArray(list) || list.length !== chars.length) {
-          return chars.map((ch) => ({ char: ch, pinyin: null }));
+          return chars.map((ch, index) => emptyHanItem(ch, keys[index]));
         }
-        return chars.map((ch, index) => {
-          const entry = list[index];
-          const raw = Array.isArray(entry) ? entry[1] : null;
-          if (!raw || typeof raw !== 'string' || !/[A-Za-z]/.test(raw)) {
-            return { char: ch, pinyin: null };
+
+        let candidateList = null;
+        if (typeof engines.cantoneseCandidates === 'function') {
+          try {
+            candidateList = engines.cantoneseCandidates(run);
+          } catch (error) {
+            candidateList = null;
           }
-          const pinyin = tone === 'number' ? raw.trim() : jyutpingToToneMarks(raw);
-          return { char: ch, pinyin: pinyin || null };
+        }
+        const alignedCandidates = Array.isArray(candidateList) && candidateList.length === chars.length ? candidateList : null;
+
+        return chars.map((ch, index) => {
+          const key = keys[index];
+          const entry = list[index];
+          const rawValue = Array.isArray(entry) ? entry[1] : null;
+          const defaultRaw = typeof rawValue === 'string' && /[A-Za-z]/.test(rawValue) ? rawValue.trim() : null;
+          if (!defaultRaw) return emptyHanItem(ch, key);
+
+          const candidateEntry = alignedCandidates && Array.isArray(alignedCandidates[index]) ? alignedCandidates[index][1] : null;
+          let raws = uniqueReadings(candidateEntry);
+          if (!raws.includes(defaultRaw)) raws = [defaultRaw, ...raws];
+
+          let selectedRaw = defaultRaw;
+          let chosen = false;
+          const overrideRaw = getOverride(key);
+          if (overrideRaw && raws.includes(overrideRaw)) {
+            selectedRaw = overrideRaw;
+            chosen = true;
+          }
+          const overridden = chosen && selectedRaw !== defaultRaw;
+
+          const toDisplay = (raw) => (tone === 'number' ? raw : jyutpingToToneMarks(raw));
+          return {
+            type: 'han',
+            text: ch,
+            pinyin: toDisplay(selectedRaw) || null,
+            raw: selectedRaw,
+            defaultRaw,
+            key,
+            candidates: raws.map((raw) => ({ raw, pinyin: toDisplay(raw) })),
+            polyphonic: raws.length > 1,
+            overridden,
+            chosen
+          };
         });
       }
 
@@ -176,19 +255,97 @@
       } catch (error) {
         result = null;
       }
-      if (!Array.isArray(result) || result.length !== chars.length) {
-        return chars.map((ch) => ({ char: ch, pinyin: null }));
-      }
-      return chars.map((ch, index) => {
-        const raw = result[index];
-        if (typeof raw !== 'string' || !/[A-Za-z]/.test(raw) || raw === ch) {
-          return { char: ch, pinyin: null };
+      let numberResult = null;
+      if (typeof engines.mandarin === 'function') {
+        try {
+          numberResult = tone === 'number' ? result : engines.mandarin(run, 'number');
+        } catch (error) {
+          numberResult = null;
         }
-        return { char: ch, pinyin: raw.trim() || null };
+      }
+      if (!Array.isArray(result) || result.length !== chars.length) {
+        return chars.map((ch, index) => emptyHanItem(ch, keys[index]));
+      }
+      const alignedNumbers = Array.isArray(numberResult) && numberResult.length === chars.length ? numberResult : null;
+
+      return chars.map((ch, index) => {
+        const key = keys[index];
+        const rawDisplay = result[index];
+        if (typeof rawDisplay !== 'string' || !/[A-Za-z]/.test(rawDisplay) || rawDisplay === ch) {
+          return emptyHanItem(ch, key);
+        }
+        const displayDefault = rawDisplay.trim();
+        if (!displayDefault) return emptyHanItem(ch, key);
+        const rawNumber = alignedNumbers && typeof alignedNumbers[index] === 'string' ? alignedNumbers[index].trim() : '';
+        const defaultRaw = rawNumber && /[A-Za-z]/.test(rawNumber) ? rawNumber : displayDefault;
+
+        let rawCandidates = [];
+        let displayCandidates = [];
+        if (typeof engines.mandarinCandidates === 'function') {
+          try {
+            const rawList = engines.mandarinCandidates(ch, 'number');
+            rawCandidates = Array.isArray(rawList) ? rawList : [];
+          } catch (error) {
+            rawCandidates = [];
+          }
+          if (rawCandidates.length) {
+            if (tone === 'number') {
+              displayCandidates = rawCandidates;
+            } else {
+              try {
+                const displayList = engines.mandarinCandidates(ch, tone);
+                displayCandidates = Array.isArray(displayList) ? displayList : [];
+              } catch (error) {
+                displayCandidates = [];
+              }
+            }
+          }
+        }
+
+        const candidates = [];
+        const seen = new Set();
+        rawCandidates.forEach((rawValue, i) => {
+          if (typeof rawValue !== 'string') return;
+          const raw = rawValue.trim();
+          if (!raw || !/[A-Za-z]/.test(raw) || seen.has(raw)) return;
+          seen.add(raw);
+          const shown = typeof displayCandidates[i] === 'string' ? displayCandidates[i].trim() : '';
+          candidates.push({ raw, pinyin: /[A-Za-z]/.test(shown) ? shown : raw });
+        });
+        if (rawCandidates.length && !seen.has(defaultRaw)) {
+          candidates.unshift({ raw: defaultRaw, pinyin: displayDefault });
+        }
+
+        let selected = candidates.find((candidate) => candidate.raw === defaultRaw) || null;
+        let chosen = false;
+        const overrideRaw = getOverride(key);
+        if (overrideRaw) {
+          const match = candidates.find((candidate) => candidate.raw === overrideRaw);
+          if (match) {
+            selected = match;
+            chosen = true;
+          }
+        }
+        const selectedRaw = selected ? selected.raw : defaultRaw;
+        const selectedDisplay = selected ? selected.pinyin : displayDefault;
+        const overridden = chosen && selectedRaw !== defaultRaw;
+
+        return {
+          type: 'han',
+          text: ch,
+          pinyin: selectedDisplay || null,
+          raw: selectedRaw,
+          defaultRaw,
+          key,
+          candidates,
+          polyphonic: candidates.length > 1,
+          overridden,
+          chosen
+        };
       });
     }
 
-    function parseLine(line, mode, tone) {
+    function parseLine(line, mode, tone, lineOccurrence, overrides) {
       if (line === '') {
         return { raw: line, blank: true, isTagOnly: false, items: [] };
       }
@@ -198,6 +355,7 @@
 
       const items = [];
       let pos = 0;
+      let hanOrdinal = 0;
       const prefix = line.match(PREFIX_RE);
       if (prefix) {
         if (prefix[1]) items.push({ type: 'text', text: prefix[1] });
@@ -237,8 +395,15 @@
             if (next === '[' || next === '【' || !HAN_CHAR_RE.test(next)) break;
             j += next.length;
           }
-          for (const reading of readHanRun(line.slice(i, j), mode, tone)) {
-            items.push({ type: 'han', text: reading.char, pinyin: reading.pinyin });
+          const readings = readHanRun(line.slice(i, j), mode, tone, {
+            lineRaw: line,
+            lineOccurrence,
+            hanStart: hanOrdinal,
+            overrides
+          });
+          for (const reading of readings) {
+            items.push(reading);
+            hanOrdinal += 1;
           }
           i = j;
           continue;
@@ -251,8 +416,8 @@
       return { raw: line, blank: false, isTagOnly: false, items };
     }
 
-    function convertLine(line, mode, tone) {
-      const parsed = parseLine(line, mode, tone);
+    function convertLine(line, mode, tone, lineOccurrence, overrides) {
+      const parsed = parseLine(line, mode, tone, lineOccurrence || 0, overrides);
       let han = 0;
       let converted = 0;
       let unrecognized = 0;
@@ -299,7 +464,13 @@
       const mode = opts.mode === 'cantonese' ? 'cantonese' : 'mandarin';
       const tone = opts.tone === 'number' ? 'number' : 'symbol';
       const normalized = normalizeText(text);
-      const lines = normalized.split('\n').map((line) => convertLine(line, mode, tone));
+      const overrides = opts.overrides && typeof opts.overrides === 'object' ? opts.overrides : null;
+      const lineOccurrences = new Map();
+      const lines = normalized.split('\n').map((line) => {
+        const occurrence = lineOccurrences.get(line) || 0;
+        lineOccurrences.set(line, occurrence + 1);
+        return convertLine(line, mode, tone, occurrence, overrides);
+      });
       const stats = { han: 0, converted: 0, unrecognized: 0, tags: 0 };
       for (const line of lines) {
         stats.han += line.han;

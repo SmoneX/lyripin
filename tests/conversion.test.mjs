@@ -19,6 +19,20 @@ const converter = core.createConverter({
   cantonese: (run) => ToJyutping.getJyutpingList(run)
 });
 
+const richConverter = core.createConverter({
+  mandarin: (run, tone) => pinyin(run, {
+    toneType: tone === 'number' ? 'num' : 'symbol',
+    type: 'array'
+  }),
+  cantonese: (run) => ToJyutping.getJyutpingList(run),
+  mandarinCandidates: (char, tone) => pinyin(char, {
+    multiple: true,
+    toneType: tone === 'number' ? 'num' : 'symbol',
+    type: 'array'
+  }),
+  cantoneseCandidates: (run) => ToJyutping.getJyutpingCandidates(run)
+});
+
 const zh = (text, tone = 'symbol') => converter.convert(text, { mode: 'mandarin', tone });
 const yue = (text, tone = 'symbol') => converter.convert(text, { mode: 'cantonese', tone });
 
@@ -106,6 +120,123 @@ test('pair format follows the selected tone style and resolves polyphones', () =
   assert.equal(zh('长', 'number').pairText, '长：chang2');
   assert.equal(yue('我哋一齐去食饭啦', 'number').pairText, '我：ngo5 哋：dei6 一：jat1 齐：cai4 去：heoi3 食：sik6 饭：faan6 啦：laa1');
   assert.equal(yue('你好', 'symbol').pairText, '你：něi 好：hóu');
+});
+
+test('Cantonese marks polyphones and exposes candidate readings', () => {
+  const result = richConverter.convert('银行行长\n音乐', { mode: 'cantonese', tone: 'number' });
+  const bankItems = result.lines[0].items.filter((item) => item.type === 'han');
+  assert.equal(bankItems[1].text, '行');
+  assert.equal(bankItems[1].pinyin, 'hong4');
+  assert.equal(bankItems[1].defaultRaw, 'hong4');
+  assert.equal(bankItems[1].polyphonic, true);
+  assert.equal(bankItems[1].overridden, false);
+  assert.ok(bankItems[1].candidates.length > 1);
+  assert.deepEqual(bankItems[1].candidates.find((c) => c.raw === 'hong4'), { raw: 'hong4', pinyin: 'hong4' });
+  assert.ok(bankItems[1].candidates.some((c) => c.raw === 'hang4' && c.pinyin === 'hang4'));
+
+  const musicItems = result.lines[1].items.filter((item) => item.type === 'han');
+  assert.equal(musicItems[0].polyphonic, false);
+  assert.equal(musicItems[1].text, '乐');
+  assert.equal(musicItems[1].pinyin, 'ngok6');
+  assert.ok(musicItems[1].candidates.some((c) => c.raw === 'ngok6'));
+  assert.ok(musicItems[1].candidates.some((c) => c.raw === 'lok6'));
+});
+
+test('Cantonese reading override updates both outputs and follows tone style', () => {
+  const base = richConverter.convert('银行行长', { mode: 'cantonese', tone: 'number' });
+  const items = base.lines[0].items.filter((item) => item.type === 'han');
+  const overrides = { [items[1].key]: 'hang4' };
+
+  const changed = richConverter.convert('银行行长', { mode: 'cantonese', tone: 'number', overrides });
+  assert.equal(changed.pairText, '银：ngan4 行：hang4 行：haang4 长：coeng4');
+  assert.equal(changed.pinyinText, 'ngan4 hang4 haang4 coeng4');
+  const changedItem = changed.lines[0].items.filter((item) => item.type === 'han')[1];
+  assert.equal(changedItem.raw, 'hang4');
+  assert.equal(changedItem.defaultRaw, 'hong4');
+  assert.equal(changedItem.overridden, true);
+
+  const symbol = richConverter.convert('银行行长', { mode: 'cantonese', tone: 'symbol', overrides });
+  assert.equal(symbol.pairText, '银：ngàn 行：hàng 行：hàang 长：còeng');
+  assert.equal(symbol.pinyinText, 'ngàn hàng hàang còeng');
+
+  const ignored = richConverter.convert('银行行长', {
+    mode: 'cantonese',
+    tone: 'number',
+    overrides: { [items[1].key]: 'not-a-reading' }
+  });
+  assert.equal(ignored.pairText, base.pairText);
+
+  const duplicate = richConverter.convert('银行\n银行', { mode: 'cantonese', tone: 'number' });
+  const duplicateHang = duplicate.lines.map((line) => line.items.filter((item) => item.type === 'han')[1]);
+  assert.notEqual(duplicateHang[0].key, duplicateHang[1].key);
+  const duplicateChanged = richConverter.convert('银行\n银行', {
+    mode: 'cantonese',
+    tone: 'number',
+    overrides: { [duplicateHang[0].key]: 'hang4' }
+  });
+  assert.equal(duplicateChanged.pairText, '银：ngan4 行：hang4\n银：ngan4 行：hong4');
+});
+
+test('Mandarin polyphone candidates and overrides are per occurrence', () => {
+  const base = richConverter.convert('银行行长\n银行', { mode: 'mandarin', tone: 'number' });
+  const items = base.lines[0].items.filter((item) => item.type === 'han');
+  const hang = items[1];
+  assert.equal(hang.text, '行');
+  assert.equal(hang.pinyin, 'hang2');
+  assert.equal(hang.polyphonic, true);
+  assert.ok(hang.candidates.some((c) => c.raw === 'xing2' && c.pinyin === 'xing2'));
+  assert.ok(hang.candidates.some((c) => c.raw === 'hang2' && c.pinyin === 'hang2'));
+
+  const overrides = { [hang.key]: 'xing2' };
+  const number = richConverter.convert('银行行长\n银行', { mode: 'mandarin', tone: 'number', overrides });
+  assert.equal(number.pairText, '银：yin2 行：xing2 行：hang2 长：zhang3\n银：yin2 行：hang2');
+  assert.equal(number.pinyinText, 'yin2 xing2 hang2 zhang3\nyin2 hang2');
+  const overridden = number.lines[0].items.filter((item) => item.type === 'han')[1];
+  assert.equal(overridden.overridden, true);
+  assert.equal(overridden.defaultRaw, 'hang2');
+
+  const symbol = richConverter.convert('银行行长\n银行', { mode: 'mandarin', tone: 'symbol', overrides });
+  assert.equal(symbol.pairText, '银：yín 行：xíng 行：háng 长：zhǎng\n银：yín 行：háng');
+  assert.equal(symbol.pinyinText, 'yín xíng háng zhǎng\nyín háng');
+
+  const ignored = richConverter.convert('银行行长\n银行', {
+    mode: 'mandarin',
+    tone: 'number',
+    overrides: { [hang.key]: 'not-a-reading' }
+  });
+  assert.equal(ignored.pairText, base.pairText);
+});
+
+test('choosing the default reading confirms a polyphone without changing output', () => {
+  const cantBase = richConverter.convert('银行行长', { mode: 'cantonese', tone: 'number' });
+  const cantItem = cantBase.lines[0].items.filter((item) => item.type === 'han')[1];
+  assert.equal(cantItem.polyphonic, true);
+  assert.equal(cantItem.chosen, false);
+  const cantChosen = richConverter.convert('银行行长', {
+    mode: 'cantonese',
+    tone: 'number',
+    overrides: { [cantItem.key]: cantItem.defaultRaw }
+  });
+  const cantAfter = cantChosen.lines[0].items.filter((item) => item.type === 'han')[1];
+  assert.equal(cantAfter.pinyin, 'hong4');
+  assert.equal(cantAfter.raw, 'hong4');
+  assert.equal(cantAfter.chosen, true);
+  assert.equal(cantAfter.overridden, false);
+  assert.equal(cantChosen.pairText, cantBase.pairText);
+
+  const mandBase = richConverter.convert('银行', { mode: 'mandarin', tone: 'number' });
+  const mandItem = mandBase.lines[0].items.filter((item) => item.type === 'han')[1];
+  const mandChosen = richConverter.convert('银行', {
+    mode: 'mandarin',
+    tone: 'number',
+    overrides: { [mandItem.key]: mandItem.defaultRaw }
+  });
+  const mandAfter = mandChosen.lines[0].items.filter((item) => item.type === 'han')[1];
+  assert.equal(mandAfter.pinyin, 'hang2');
+  assert.equal(mandAfter.raw, 'hang2');
+  assert.equal(mandAfter.chosen, true);
+  assert.equal(mandAfter.overridden, false);
+  assert.equal(mandChosen.pairText, mandBase.pairText);
 });
 
 test('pair format keeps punctuation, Latin text, cues and unknown characters readable', () => {

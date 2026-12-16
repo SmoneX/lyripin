@@ -102,7 +102,15 @@ const I18N = {
     'pair.emptyTitle': '每个汉字都带上拼音',
     'pair.emptyText': '输入歌词后，逐字显示为「汉字：拼音」，<br>结构提示词保持原样。',
     'pair.footLeft': '逐字对照',
-    'pair.footRight': '复制为「汉字：拼音」逐字对照',
+    'pair.footRight': '红色注音为多音字 · 点击切换读音',
+    'poly.title': '选择读音',
+    'poly.subtitle': '多音字 · {n} 个读音',
+    'poly.tokenTitle': '多音字 · 点击切换读音',
+    'poly.tokenAria': '{char}：{reading}，多音字，点击切换读音',
+    'poly.default': '默认',
+    'poly.reset': '恢复默认读音',
+    'poly.listAria': '「{char}」的读音',
+    'poly.pickerAria': '选择「{char}」的读音',
     'copy.label': '复制',
     'copy.copied': '已复制',
     'sample.mandarin': '载入国语示例',
@@ -131,6 +139,7 @@ const I18N = {
     'stats.stale': '待更新',
     'toast.nothingCopy': '还没有可复制的内容',
     'toast.copyDirty': '内容已修改，请先点击“生成拼音”再复制',
+    'toast.polyDirty': '歌词已修改，请先点击“生成拼音”再选择读音',
     'toast.copyFail': '复制失败，请手动选择文本后复制',
     'toast.copiedPair': '已复制逐字对照',
     'toast.copiedPinyin': '已复制纯拼音',
@@ -210,7 +219,15 @@ const I18N = {
     'pair.emptyTitle': 'Pinyin beside every character',
     'pair.emptyText': 'Every character is followed by its toned pinyin,<br>while section tags stay untouched.',
     'pair.footLeft': 'Character + pinyin',
-    'pair.footRight': 'Copies as 汉字：pinyin pairs',
+    'pair.footRight': 'Red readings are polyphones — click to choose',
+    'poly.title': 'Choose reading',
+    'poly.subtitle': 'Polyphone · {n} readings',
+    'poly.tokenTitle': 'Polyphone · click to choose reading',
+    'poly.tokenAria': '{char}: {reading}, polyphone, click to choose reading',
+    'poly.default': 'Default',
+    'poly.reset': 'Reset to default reading',
+    'poly.listAria': 'Readings for “{char}”',
+    'poly.pickerAria': 'Choose a reading for “{char}”',
     'copy.label': 'Copy',
     'copy.copied': 'Copied',
     'sample.mandarin': 'Load Mandarin sample',
@@ -239,6 +256,7 @@ const I18N = {
     'stats.stale': 'stale',
     'toast.nothingCopy': 'Nothing to copy yet',
     'toast.copyDirty': 'Lyrics changed — convert again before copying',
+    'toast.polyDirty': 'Lyrics changed — convert again before choosing a reading',
     'toast.copyFail': 'Copy failed — select the text and copy manually',
     'toast.copiedPair': 'Copied character:pinyin pairs',
     'toast.copiedPinyin': 'Copied pinyin only',
@@ -282,12 +300,14 @@ const state = {
   importedName: '',
   result: null,
   lastElapsed: 0,
-  timer: 0
+  timer: 0,
+  overrides: { mandarin: {}, cantonese: {} }
 };
 
 const els = {};
 let converter = null;
 let lastCleared = null;
+let polyPicker = null;
 
 function t(key, vars) {
   const table = I18N[state.lang] || I18N.zh;
@@ -346,6 +366,7 @@ function hasLyrics() {
 /* ---------- Language ---------- */
 
 function applyLanguage() {
+  closePolyPicker();
   document.documentElement.lang = state.lang === 'en' ? 'en' : 'zh-CN';
   document.title = t('doc.title');
 
@@ -371,7 +392,20 @@ function applyLanguage() {
   }
 
   syncWindowTitle();
+  updatePolyTokenLabels();
   refreshAll();
+}
+
+function updatePolyTokenLabels() {
+  if (!els.pairContent) return;
+  for (const token of els.pairContent.querySelectorAll('.pair-token.is-polyphonic')) {
+    const charEl = token.querySelector('.pair-char');
+    const readingEl = token.querySelector('.pair-pinyin');
+    const char = charEl ? charEl.textContent : '';
+    const reading = readingEl ? readingEl.textContent : '';
+    token.title = t('poly.tokenTitle');
+    token.setAttribute('aria-label', t('poly.tokenAria', { char, reading }));
+  }
 }
 
 function setLanguage(lang) {
@@ -458,6 +492,198 @@ async function copyToClipboard(text) {
 
 /* ---------- Rendering ---------- */
 
+function closePolyPicker(options = {}) {
+  if (!polyPicker) return;
+  const { el, tokenEl } = polyPicker;
+  if (tokenEl) tokenEl.setAttribute('aria-expanded', 'false');
+  el.remove();
+  polyPicker = null;
+  if (options.restoreFocus && tokenEl && document.body.contains(tokenEl)) {
+    tokenEl.focus({ preventScroll: true });
+  }
+}
+
+function focusPolyOption(pickerEl, direction) {
+  const options = Array.from(pickerEl.querySelectorAll('.poly-option'));
+  if (!options.length) return;
+  const index = options.indexOf(document.activeElement);
+  let next = index;
+  if (direction === 'first') next = 0;
+  else if (direction === 'last') next = options.length - 1;
+  else if (direction === 'next') next = index < 0 ? 0 : (index + 1) % options.length;
+  else if (direction === 'prev') next = index < 0 ? options.length - 1 : (index - 1 + options.length) % options.length;
+  options[next].focus({ preventScroll: true });
+  options[next].scrollIntoView({ block: 'nearest' });
+}
+
+function choosePolyReading(item, raw) {
+  const map = state.overrides[state.mode];
+  if (!map || !item || !item.key) return;
+  if (typeof raw === 'string' && raw) map[item.key] = raw;
+  else delete map[item.key];
+  const focusKey = item.key;
+  closePolyPicker();
+  runConversion({ preserveScroll: true });
+  if (focusKey) {
+    const token = Array.from(els.pairContent.querySelectorAll('.pair-token.is-polyphonic'))
+      .find((el) => el.dataset.key === focusKey);
+    if (token) token.focus({ preventScroll: true });
+  }
+}
+
+function openPolyPicker(tokenEl, item) {
+  closePolyPicker();
+  if (!item || !Array.isArray(item.candidates) || item.candidates.length < 2) return;
+
+  const picker = document.createElement('div');
+  picker.className = 'poly-picker';
+  picker.setAttribute('role', 'dialog');
+  picker.setAttribute('aria-label', t('poly.pickerAria', { char: item.text }));
+
+  const head = document.createElement('div');
+  head.className = 'poly-head';
+  const charEl = document.createElement('span');
+  charEl.className = 'poly-char';
+  charEl.textContent = item.text;
+  const headText = document.createElement('div');
+  headText.className = 'poly-head-text';
+  const title = document.createElement('strong');
+  title.textContent = t('poly.title');
+  const subtitle = document.createElement('small');
+  subtitle.textContent = t('poly.subtitle', { n: item.candidates.length });
+  headText.append(title, subtitle);
+  head.append(charEl, headText);
+
+  const list = document.createElement('div');
+  list.className = 'poly-list';
+  list.setAttribute('role', 'listbox');
+  list.setAttribute('aria-label', t('poly.listAria', { char: item.text }));
+  const optionButtons = [];
+  for (const candidate of item.candidates) {
+    const active = candidate.raw === item.raw;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `poly-option${active ? ' is-active' : ''}`;
+    button.setAttribute('role', 'option');
+    button.setAttribute('aria-selected', String(active));
+    button.dataset.raw = candidate.raw;
+
+    const main = document.createElement('span');
+    main.className = 'poly-option-main';
+    const reading = document.createElement('span');
+    reading.className = 'poly-reading';
+    reading.textContent = candidate.pinyin;
+    main.appendChild(reading);
+    if (candidate.raw === item.defaultRaw) {
+      const badge = document.createElement('span');
+      badge.className = 'poly-default';
+      badge.textContent = t('poly.default');
+      main.appendChild(badge);
+    }
+
+    const check = document.createElement('span');
+    check.className = 'poly-check';
+    check.setAttribute('aria-hidden', 'true');
+    check.innerHTML = '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+    button.append(main, check);
+    button.addEventListener('click', () => choosePolyReading(item, candidate.raw));
+    list.appendChild(button);
+    optionButtons.push(button);
+  }
+  picker.append(head, list);
+  if (item.overridden) {
+    const reset = document.createElement('button');
+    reset.type = 'button';
+    reset.className = 'poly-reset';
+    reset.textContent = t('poly.reset');
+    reset.addEventListener('click', () => choosePolyReading(item, null));
+    picker.appendChild(reset);
+  }
+
+  picker.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closePolyPicker({ restoreFocus: true });
+      return;
+    }
+    if (event.key === 'ArrowDown') { event.preventDefault(); focusPolyOption(picker, 'next'); }
+    else if (event.key === 'ArrowUp') { event.preventDefault(); focusPolyOption(picker, 'prev'); }
+    else if (event.key === 'Home') { event.preventDefault(); focusPolyOption(picker, 'first'); }
+    else if (event.key === 'End') { event.preventDefault(); focusPolyOption(picker, 'last'); }
+  });
+
+  document.body.appendChild(picker);
+  tokenEl.setAttribute('aria-expanded', 'true');
+  polyPicker = { el: picker, tokenEl, item };
+
+  const rect = tokenEl.getBoundingClientRect();
+  const gap = 8;
+  const pad = 10;
+  picker.style.left = '0px';
+  picker.style.top = '0px';
+  const width = picker.offsetWidth;
+  const height = picker.offsetHeight;
+  let left = rect.left + rect.width / 2 - width / 2;
+  left = Math.min(Math.max(left, pad), Math.max(pad, window.innerWidth - width - pad));
+  let top = rect.bottom + gap;
+  if (top + height > window.innerHeight - pad) {
+    const above = rect.top - height - gap;
+    top = above >= pad ? above : Math.max(pad, window.innerHeight - height - pad);
+  }
+  picker.style.left = `${Math.round(left)}px`;
+  picker.style.top = `${Math.round(top)}px`;
+
+  const activeButton = optionButtons.find((button) => button.classList.contains('is-active')) || optionButtons[0];
+  if (activeButton) activeButton.focus({ preventScroll: true });
+}
+
+function buildPairToken(item, fallbackChar, fallbackReading) {
+  const char = item ? item.text : fallbackChar;
+  const reading = item ? (item.pinyin == null ? '?' : item.pinyin) : fallbackReading;
+  const unknown = reading === '?';
+  const polyphonic = Boolean(item && Array.isArray(item.candidates) && item.candidates.length > 1);
+
+  const chosen = Boolean(item && item.chosen);
+  const token = document.createElement(polyphonic ? 'button' : 'span');
+  token.className = `pair-token${unknown ? ' is-unknown' : ''}${polyphonic ? ' is-polyphonic' : ''}${chosen ? ' is-chosen' : ''}${item && item.overridden ? ' is-overridden' : ''}`;
+  if (polyphonic) {
+    token.type = 'button';
+    token.dataset.key = item.key || '';
+    token.setAttribute('aria-haspopup', 'dialog');
+    token.setAttribute('aria-expanded', 'false');
+    token.title = t('poly.tokenTitle');
+    token.setAttribute('aria-label', t('poly.tokenAria', { char, reading }));
+    token.addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (state.dirty) {
+        showToast(t('toast.polyDirty'), { type: 'warn' });
+        return;
+      }
+      if (polyPicker && polyPicker.tokenEl === token) {
+        closePolyPicker({ restoreFocus: true });
+        return;
+      }
+      openPolyPicker(token, item);
+    });
+  }
+
+  const charEl = document.createElement('span');
+  charEl.className = 'pair-char';
+  charEl.textContent = char;
+
+  const colonEl = document.createElement('span');
+  colonEl.className = 'pair-colon';
+  colonEl.textContent = '：';
+
+  const pinyinEl = document.createElement('span');
+  pinyinEl.className = 'pair-pinyin';
+  pinyinEl.textContent = reading;
+
+  token.append(charEl, colonEl, pinyinEl);
+  return token;
+}
+
 function buildPairLine(line) {
   if (line.blank) {
     const blank = document.createElement('div');
@@ -478,6 +704,8 @@ function buildPairLine(line) {
   const row = document.createElement('div');
   row.className = 'pair-line';
   const text = line.pairLine || '';
+  const hanItems = line.items ? line.items.filter((item) => item.type === 'han') : [];
+  let hanIndex = 0;
   let last = 0;
 
   for (const match of text.matchAll(PAIR_TOKEN_RE)) {
@@ -492,24 +720,9 @@ function buildPairLine(line) {
       row.appendChild(chip);
     } else {
       const sep = token.indexOf('：');
-      const reading = token.slice(sep + 1);
-      const pair = document.createElement('span');
-      pair.className = reading === '?' ? 'pair-token is-unknown' : 'pair-token';
-
-      const charEl = document.createElement('span');
-      charEl.className = 'pair-char';
-      charEl.textContent = token.slice(0, sep);
-
-      const colonEl = document.createElement('span');
-      colonEl.className = 'pair-colon';
-      colonEl.textContent = '：';
-
-      const pinyinEl = document.createElement('span');
-      pinyinEl.className = 'pair-pinyin';
-      pinyinEl.textContent = reading;
-
-      pair.append(charEl, colonEl, pinyinEl);
-      row.appendChild(pair);
+      const item = hanItems[hanIndex] || null;
+      hanIndex += 1;
+      row.appendChild(buildPairToken(item, token.slice(0, sep), token.slice(sep + 1)));
     }
     last = start + token.length;
   }
@@ -549,6 +762,7 @@ function buildPinyinLine(line) {
 }
 
 function renderResult(result) {
+  closePolyPicker();
   const pairFragment = document.createDocumentFragment();
   const pinyinFragment = document.createDocumentFragment();
   for (const line of result.lines) {
@@ -564,6 +778,7 @@ function renderResult(result) {
 }
 
 function renderEmptyState() {
+  closePolyPicker();
   els.pairContent.replaceChildren();
   els.pinyinContent.replaceChildren();
   els.pairContent.hidden = true;
@@ -705,7 +920,8 @@ function refreshAll() {
 
 /* ---------- Conversion flow ---------- */
 
-function runConversion() {
+function runConversion(options = {}) {
+  const preserveScroll = options && options.preserveScroll === true;
   window.clearTimeout(state.timer);
   state.timer = 0;
   state.pending = false;
@@ -719,14 +935,21 @@ function runConversion() {
   }
 
   const started = performance.now();
-  const result = converter.convert(els.lyricsInput.value, { mode: state.mode, tone: state.tone });
+  const result = converter.convert(els.lyricsInput.value, {
+    mode: state.mode,
+    tone: state.tone,
+    overrides: state.overrides[state.mode]
+  });
   state.lastElapsed = Math.max(0.05, performance.now() - started);
   state.result = result;
   state.dirty = false;
-  for (const content of [els.pairContent, els.pinyinContent]) {
-    if (content.parentElement) content.parentElement.scrollTop = 0;
-  }
+  const pairScroller = els.pairContent.parentElement;
+  const pinyinScroller = els.pinyinContent.parentElement;
+  const pairScroll = preserveScroll && pairScroller ? pairScroller.scrollTop : 0;
+  const pinyinScroll = preserveScroll && pinyinScroller ? pinyinScroller.scrollTop : 0;
   renderResult(result);
+  if (pairScroller) pairScroller.scrollTop = pairScroll;
+  if (pinyinScroller) pinyinScroller.scrollTop = pinyinScroll;
   refreshAll();
 }
 
@@ -811,7 +1034,8 @@ function clearLyrics() {
   lastCleared = {
     text: previous,
     start: els.lyricsInput.selectionStart,
-    end: els.lyricsInput.selectionEnd
+    end: els.lyricsInput.selectionEnd,
+    importedName: state.importedName
   };
   els.lyricsInput.value = '';
   state.importedName = '';
@@ -833,6 +1057,7 @@ function clearLyrics() {
           return;
         }
         els.lyricsInput.value = lastCleared.text;
+        state.importedName = lastCleared.importedName || '';
         els.lyricsInput.focus();
         const length = lastCleared.text.length;
         els.lyricsInput.setSelectionRange(Math.min(lastCleared.start, length), Math.min(lastCleared.end, length));
@@ -1044,6 +1269,17 @@ function bindEvents() {
   });
   document.addEventListener('click', (event) => {
     if (!els.exportWrap.contains(event.target)) setExportMenu(false);
+    if (polyPicker && !polyPicker.el.contains(event.target)) closePolyPicker();
+  });
+
+  const pairScroller = els.pairContent.parentElement;
+  if (pairScroller) {
+    pairScroller.addEventListener('scroll', () => {
+      if (polyPicker) closePolyPicker();
+    }, { passive: true });
+  }
+  window.addEventListener('resize', () => {
+    if (polyPicker) closePolyPicker();
   });
 
   document.addEventListener('keydown', (event) => {
@@ -1060,9 +1296,45 @@ function bindEvents() {
       if (hasLyrics()) runConversion();
       return;
     }
+    if (event.key === 'Escape' && polyPicker) {
+      event.preventDefault();
+      closePolyPicker({ restoreFocus: true });
+      return;
+    }
     if (event.key === 'Escape' && !els.exportMenu.hidden) {
       setExportMenu(false);
       els.exportBtn.focus();
+    }
+  });
+}
+
+function getMandarinCandidates(char, tone) {
+  try {
+    const list = pinyinPro.pinyin(char, {
+      multiple: true,
+      toneType: tone === 'number' ? 'num' : 'symbol',
+      type: 'array'
+    });
+    return Array.isArray(list) ? list : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+function getCantoneseCandidates(run) {
+  const chars = Array.from(run);
+  try {
+    const list = ToJyutping.getJyutpingCandidates(run);
+    if (Array.isArray(list) && list.length === chars.length) return list;
+  } catch (error) {
+    // Fall back to single-character lookup below.
+  }
+  return chars.map((ch) => {
+    try {
+      const one = ToJyutping.getJyutpingCandidates(ch);
+      return Array.isArray(one) && Array.isArray(one[0]) ? one[0] : [ch, []];
+    } catch (error) {
+      return [ch, []];
     }
   });
 }
@@ -1075,7 +1347,9 @@ function init() {
       toneType: tone === 'number' ? 'num' : 'symbol',
       type: 'array'
     }),
-    cantonese: (run) => ToJyutping.getJyutpingList(run)
+    cantonese: (run) => ToJyutping.getJyutpingList(run),
+    mandarinCandidates: getMandarinCandidates,
+    cantoneseCandidates: getCantoneseCandidates
   });
   bindEvents();
   renderEmptyState();

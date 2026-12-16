@@ -24,6 +24,7 @@
   --orange: #ff9500;
   --orange-strong: #b25000;
   --red: #ff3b30;
+  --red-strong: #d70015;
   --indigo: #5856d6;
   --indigo-strong: #3634a3;
 
@@ -1083,6 +1084,215 @@ svg {
   color: var(--orange-strong);
 }
 
+.pair-token.is-polyphonic {
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.pair-token.is-polyphonic .pair-pinyin {
+  color: var(--red-strong);
+  text-decoration: underline dotted rgba(215, 0, 21, 0.45);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-skip-ink: none;
+}
+
+.pair-token.is-polyphonic:hover,
+.pair-token.is-polyphonic:focus-visible,
+.pair-token.is-polyphonic[aria-expanded="true"] {
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.pair-token.is-polyphonic:focus-visible {
+  outline: 2px solid rgba(0, 122, 255, 0.35);
+  outline-offset: 1px;
+}
+
+.pair-token.is-polyphonic.is-chosen .pair-pinyin {
+  color: var(--accent-strong);
+  text-decoration: none;
+}
+
+.poly-picker {
+  position: fixed;
+  z-index: 80;
+  min-width: 164px;
+  max-width: 244px;
+  padding: 6px;
+  border: 1px solid rgba(60, 60, 67, 0.1);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: var(--shadow-popover);
+  backdrop-filter: blur(24px) saturate(1.6);
+  animation: menu-in 0.14s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.poly-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 6px;
+}
+
+.poly-char {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-family: var(--font-ui);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.poly-head-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.poly-head-text strong {
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.poly-head-text small {
+  color: var(--ink-soft);
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  font-weight: 450;
+  line-height: 1.35;
+}
+
+.poly-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 248px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.poly-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-pinyin);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: 0.01em;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.poly-option.is-active {
+  background: rgba(0, 122, 255, 0.08);
+  color: var(--accent-strong);
+}
+
+.poly-option:hover,
+.poly-option:focus-visible {
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.poly-option-main {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.poly-reading {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.poly-default {
+  flex: 0 0 auto;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(118, 118, 128, 0.12);
+  color: var(--ink-soft);
+  font-family: var(--font-ui);
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.55;
+  letter-spacing: 0.01em;
+}
+
+.poly-check {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  visibility: hidden;
+}
+
+.poly-option.is-active .poly-check {
+  visibility: visible;
+}
+
+.poly-check svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.poly-reset {
+  width: 100%;
+  margin-top: 4px;
+  padding: 6px 8px 4px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 6px 6px;
+  background: transparent;
+  color: var(--ink-soft);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+  transition: color 0.12s ease;
+}
+
+.poly-reset:hover,
+.poly-reset:focus-visible {
+  color: var(--accent-strong);
+  outline: none;
+}
+
 .cue-row {
   display: flex;
   align-items: center;
@@ -1496,7 +1706,8 @@ svg {
     padding: 6px 10px;
   }
 
-  .card-input .foot-hint {
+  .card-input .foot-hint,
+  .card-pair .foot-hint {
     display: none;
   }
 

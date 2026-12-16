@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   test:
@@ -55,16 +55,25 @@ jobs:
       - name: Build release executable
         run: cargo build --release --locked
 
+      - name: Stage artifact with licenses
+        shell: bash
+        run: |
+          mkdir -p "${{ runner.temp }}/artifact"
+          cp "${{ matrix.path }}" "${{ runner.temp }}/artifact/"
+          cp LICENSE THIRD_PARTY_LICENSES.md "${{ runner.temp }}/artifact/"
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
-          path: ${{ matrix.path }}
+          path: ${{ runner.temp }}/artifact
           if-no-files-found: error
 
   bundle:
     name: Bundle installers (${{ matrix.platform }})
     if: startsWith(github.ref, 'refs/tags/v')
     needs: test
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
